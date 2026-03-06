@@ -53,6 +53,9 @@
                 <el-tooltip content="小红书账号" placement="top">
                   <el-tag size="small" type="info">{{ platformStats.xiaohongshu }}</el-tag>
                 </el-tooltip>
+                <el-tooltip content="TikTok账号" placement="top">
+                  <el-tag size="small" type="primary">{{ platformStats.tiktok }}</el-tag>
+                </el-tooltip>
               </div>
             </div>
           </el-card>
@@ -227,7 +230,8 @@ const platformStats = reactive({
   kuaishou: 3,
   douyin: 4,
   channels: 2,
-  xiaohongshu: 3
+  xiaohongshu: 3,
+  tiktok: 0
 })
 
 // 任务统计数据
@@ -295,7 +299,8 @@ const getPlatformTagType = (platform) => {
     '快手': 'success',
     '抖音': 'danger',
     '视频号': 'warning',
-    '小红书': 'info'
+    '小红书': 'info',
+    'TikTok': 'primary'
   }
   return typeMap[platform] || 'info'
 }

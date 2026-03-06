@@ -355,6 +355,76 @@
             </div>
           </div>
         </el-tab-pane>
+        
+        <el-tab-pane label="TikTok" name="tiktok">
+          <div class="account-list-container">
+            <div class="account-search">
+              <el-input
+                v-model="searchKeyword"
+                placeholder="输入名称或账号搜索"
+                prefix-icon="Search"
+                clearable
+                @clear="handleSearch"
+                @input="handleSearch"
+              />
+              <div class="action-buttons">
+                <el-button type="primary" @click="handleAddAccount">添加账号</el-button>
+                <el-button type="info" @click="fetchAccounts" :loading="false">
+                  <el-icon :class="{ 'is-loading': appStore.isAccountRefreshing }"><Refresh /></el-icon>
+                  <span v-if="appStore.isAccountRefreshing">刷新中</span>
+                </el-button>
+              </div>
+            </div>
+            
+            <div v-if="filteredTiktokAccounts.length > 0" class="account-list">
+              <el-table :data="filteredTiktokAccounts" style="width: 100%">
+                <el-table-column label="头像" width="80">
+                  <template #default="scope">
+                    <el-avatar :src="getDefaultAvatar(scope.row.name)" :size="40" />
+                  </template>
+                </el-table-column>
+                <el-table-column prop="name" label="名称" width="180" />
+                <el-table-column prop="platform" label="平台">
+                  <template #default="scope">
+                    <el-tag
+                      :type="getPlatformTagType(scope.row.platform)"
+                      effect="plain"
+                    >
+                      {{ scope.row.platform }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="status" label="状态">
+                  <template #default="scope">
+                    <el-tag
+                      :type="getStatusTagType(scope.row.status)"
+                      effect="plain"
+                      :class="{'clickable-status': isStatusClickable(scope.row.status)}"
+                      @click="handleStatusClick(scope.row)"
+                    >
+                      <el-icon :class="scope.row.status === '验证中' ? 'is-loading' : ''" v-if="scope.row.status === '验证中'">
+                        <Loading />
+                      </el-icon>
+                      {{ scope.row.status }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作">
+                  <template #default="scope">
+                    <el-button size="small" @click="handleEdit(scope.row)">编辑</el-button>
+                    <el-button size="small" type="primary" :icon="Download" @click="handleDownloadCookie(scope.row)">下载Cookie</el-button>
+                    <el-button size="small" type="info" :icon="Upload" @click="handleUploadCookie(scope.row)">上传Cookie</el-button>
+                    <el-button size="small" type="danger" @click="handleDelete(scope.row)">删除</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
+            
+            <div v-else class="empty-data">
+              <el-empty description="暂无TikTok账号数据" />
+            </div>
+          </div>
+        </el-tab-pane>
       </el-tabs>
     </div>
     
@@ -379,6 +449,7 @@
             <el-option label="抖音" value="抖音" />
             <el-option label="视频号" value="视频号" />
             <el-option label="小红书" value="小红书" />
+            <el-option label="TikTok" value="TikTok" />
           </el-select>
         </el-form-item>
         <el-form-item label="名称" prop="name">
@@ -388,6 +459,25 @@
             :disabled="sseConnecting"
           />
         </el-form-item>
+        
+        <!-- TikTok 代理设置（仅添加时显示，仅TikTok平台） -->
+        <template v-if="dialogType === 'add' && accountForm.platform === 'TikTok'">
+          <el-form-item label="代理设置">
+            <el-switch
+              v-model="accountForm.proxy_enabled"
+              active-text="启用代理"
+              inactive-text="禁用代理"
+              :disabled="sseConnecting"
+            />
+          </el-form-item>
+          <el-form-item label="代理地址" v-if="accountForm.proxy_enabled">
+            <el-input 
+              v-model="accountForm.proxy_address" 
+              placeholder="请输入代理地址，如：http://127.0.0.1:7890"
+              :disabled="sseConnecting"
+            />
+          </el-form-item>
+        </template>
         
         <!-- 二维码显示区域 -->
         <div v-if="sseConnecting" class="qrcode-container">
@@ -576,6 +666,10 @@ const filteredXiaohongshuAccounts = computed(() => {
   return filteredAccounts.value.filter(account => account.platform === '小红书')
 })
 
+const filteredTiktokAccounts = computed(() => {
+  return filteredAccounts.value.filter(account => account.platform === 'TikTok')
+})
+
 // 搜索处理
 const handleSearch = () => {
   // 搜索逻辑已通过计算属性实现
@@ -591,7 +685,9 @@ const accountForm = reactive({
   id: null,
   name: '',
   platform: '',
-  status: '正常'
+  status: '正常',
+  proxy_enabled: false,
+  proxy_address: 'http://127.0.0.1:7890'
 })
 
 // 表单验证规则
@@ -612,7 +708,9 @@ const handleAddAccount = () => {
     id: null,
     name: '',
     platform: '',
-    status: '正常'
+    status: '正常',
+    proxy_enabled: false,
+    proxy_address: 'http://127.0.0.1:7890'
   })
   // 重置SSE状态
   sseConnecting.value = false
@@ -783,7 +881,7 @@ const closeSSEConnection = () => {
 }
 
 // 建立SSE连接
-const connectSSE = (platform, name) => {
+const connectSSE = (platform, name, proxy_enabled = false, proxy_address = 'http://127.0.0.1:7890') => {
   // 关闭可能存在的连接
   closeSSEConnection()
 
@@ -797,14 +895,20 @@ const connectSSE = (platform, name) => {
     '小红书': '1',
     '视频号': '2',
     '抖音': '3',
-    '快手': '4'
+    '快手': '4',
+    'TikTok': '5'
   }
 
   const type = platformTypeMap[platform] || '1'
 
   // 创建SSE连接
   const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5409'
-  const url = `${baseUrl}/login?type=${type}&id=${encodeURIComponent(name)}`
+  let url = `${baseUrl}/login?type=${type}&id=${encodeURIComponent(name)}`
+  
+  // TikTok 添加代理参数
+  if (platform === 'TikTok') {
+    url += `&proxy_enabled=${proxy_enabled}&proxy_address=${encodeURIComponent(proxy_address)}`
+  }
 
   eventSource = new EventSource(url)
 
@@ -890,8 +994,12 @@ const submitAccountForm = () => {
   accountFormRef.value.validate(async (valid) => {
     if (valid) {
       if (dialogType.value === 'add') {
-        // 建立SSE连接
-        connectSSE(accountForm.platform, accountForm.name)
+        // 建立SSE连接，TikTok传入代理参数
+        if (accountForm.platform === 'TikTok') {
+          connectSSE(accountForm.platform, accountForm.name, accountForm.proxy_enabled, accountForm.proxy_address)
+        } else {
+          connectSSE(accountForm.platform, accountForm.name)
+        }
       } else {
         // 编辑账号逻辑
         try {

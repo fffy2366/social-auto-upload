@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS user_info (
     type INTEGER NOT NULL,
     filePath TEXT NOT NULL,  -- 存储文件路径
     userName TEXT NOT NULL,
-    status INTEGER DEFAULT 0
+    status INTEGER DEFAULT 0,
+    proxy_enabled INTEGER DEFAULT 0,  -- 是否启用代理 0=禁用 1=启用
+    proxy_address TEXT DEFAULT 'http://127.0.0.1:7890'  -- 代理地址
 )
 ''')
 
@@ -37,6 +39,6 @@ cursor.execute('''CREATE TABLE IF NOT EXISTS file_records (
 
 # 提交更改
 conn.commit()
-print("✅ 表创建成功")
+print("[OK] 表创建成功")
 # 关闭连接
 conn.close()

@@ -21,8 +21,8 @@ async def cookie_auth(account_file):
         # 创建一个新的页面
         page = await context.new_page()
         # 访问指定的 URL
-        await page.goto("https://www.tiktok.com/tiktokstudio/upload?lang=en")
-        await page.wait_for_load_state('networkidle')
+        await page.goto("https://www.tiktok.com/tiktokstudio/upload?lang=en", timeout=120000)
+        await page.wait_for_load_state('domcontentloaded', timeout=120000)
         try:
             # 选择所有的 select 元素
             select_elements = await page.query_selector_all('select')
@@ -64,7 +64,7 @@ async def get_tiktok_cookie(account_file):
         context = await set_init_script(context)
         # Pause the page, and start recording manually.
         page = await context.new_page()
-        await page.goto("https://www.tiktok.com/login?lang=en")
+        await page.goto("https://www.tiktok.com/login?lang=en", timeout=120000)
         await page.pause()
         # 点击调试器的继续，保存cookie
         await context.storage_state(path=account_file)

@@ -4,6 +4,7 @@ import sqlite3
 from playwright.async_api import async_playwright
 
 from myUtils.auth import check_cookie
+from utils.log import tiktok_logger
 from utils.base_social_media import set_init_script
 import uuid
 from pathlib import Path
@@ -32,7 +33,7 @@ async def douyin_cookie_gen(id,status_queue):
         img_locator = page.get_by_role("img", name="二维码")
         # 获取 src 属性值
         src = await img_locator.get_attribute("src")
-        print("✅ 图片地址:", src)
+        print("[OK] 图片地址:", src)
         status_queue.put(src)
         # 监听页面的 'framenavigated' 事件，只关注主框架的变化
         page.on('framenavigated',
@@ -71,7 +72,7 @@ async def douyin_cookie_gen(id,status_queue):
                                 VALUES (?, ?, ?, ?)
                                 ''', (3, f"{uuid_v1}.json", id, 1))
             conn.commit()
-            print("✅ 用户状态已记录")
+            print("[OK] 用户状态已记录")
         status_queue.put("200")
 
 
@@ -112,7 +113,7 @@ async def get_tencent_cookie(id,status_queue):
 
         # 获取 src 属性值
         src = await img_locator.get_attribute("src")
-        print("✅ 图片地址:", src)
+        print("[OK] 图片地址:", src)
         status_queue.put(src)
 
         try:
@@ -150,7 +151,7 @@ async def get_tencent_cookie(id,status_queue):
                                 VALUES (?, ?, ?, ?)
                                 ''', (2, f"{uuid_v1}.json", id, 1))
             conn.commit()
-            print("✅ 用户状态已记录")
+            print("[OK] 用户状态已记录")
         status_queue.put("200")
 
 # 快手登录
@@ -183,7 +184,7 @@ async def get_ks_cookie(id,status_queue):
         # 获取 src 属性值
         src = await img_locator.get_attribute("src")
         original_url = page.url
-        print("✅ 图片地址:", src)
+        print("[OK] 图片地址:", src)
         status_queue.put(src)
         # 监听页面的 'framenavigated' 事件，只关注主框架的变化
         page.on('framenavigated',
@@ -224,7 +225,79 @@ async def get_ks_cookie(id,status_queue):
                                         VALUES (?, ?, ?, ?)
                                         ''', (4, f"{uuid_v1}.json", id, 1))
             conn.commit()
-            print("✅ 用户状态已记录")
+            print("[OK] 用户状态已记录")
+        status_queue.put("200")
+
+# TikTok登录
+async def tiktok_cookie_gen(id,status_queue,proxy_enabled=False,proxy_address='http://127.0.0.1:7890'):
+    url_changed_event = asyncio.Event()
+    async def on_url_change():
+        # 检查是否是主框架的变化
+        if page.url != original_url:
+            url_changed_event.set()
+    async with async_playwright() as playwright:
+        options = {
+            'headless': LOCAL_CHROME_HEADLESS  # Set headless option here
+        }
+        context_options = {}
+        
+        # 如果启用代理，添加代理配置
+        if proxy_enabled:
+            options['proxy'] = {'server': proxy_address}
+            context_options['proxy'] = {'server': proxy_address}
+            tiktok_logger.info(f"[+] Using proxy: {proxy_address}")
+        
+        # Make sure to run headed.
+        browser = await playwright.firefox.launch(**options)
+        # Setup context however you like.
+        context = await browser.new_context(**context_options)  # Pass any options
+        context = await set_init_script(context)
+        # Pause the page, and start recording manually.
+        page = await context.new_page()
+        await page.goto("https://www.tiktok.com/login?lang=en", timeout=120000)
+        original_url = page.url
+        
+        # 等待登录按钮或表单出现
+        try:
+            await page.wait_for_selector('div[data-e2e="login-title"]', timeout=10000)
+            tiktok_logger.info("[+] TikTok login page loaded")
+        except:
+            pass
+        
+        # 监听页面的 'framenavigated' 事件，只关注主框架的变化
+        page.on('framenavigated',
+                lambda frame: asyncio.create_task(on_url_change()) if frame == page.main_frame else None)
+        
+        # 发送页面已就绪信号
+        status_queue.put("READY")
+        
+        try:
+            # 等待 URL 变化或超时
+            await asyncio.wait_for(url_changed_event.wait(), timeout=200)  # 最多等待 200 秒
+            print("监听页面跳转成功")
+        except asyncio.TimeoutError:
+            print("监听页面跳转超时")
+            await page.close()
+            await context.close()
+            await browser.close()
+            status_queue.put("500")
+            return None
+        uuid_v1 = uuid.uuid1()
+        print(f"UUID v1: {uuid_v1}")
+        # 确保cookiesFile目录存在
+        cookies_dir = Path(BASE_DIR / "cookiesFile")
+        cookies_dir.mkdir(exist_ok=True)
+        await context.storage_state(path=cookies_dir / f"{uuid_v1}.json")
+        
+        # 保存账号信息到数据库，包括代理设置
+        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+            cursor = conn.cursor()
+            cursor.execute('''
+                                INSERT INTO user_info (type, filePath, userName, status, proxy_enabled, proxy_address)
+                                VALUES (?, ?, ?, ?, ?, ?)
+                                ''', (5, f"{uuid_v1}.json", id, 1, int(proxy_enabled), proxy_address))
+            conn.commit()
+            print("[OK] 用户状态已记录")
         status_queue.put("200")
 
 # 小红书登录
@@ -257,7 +330,7 @@ async def xiaohongshu_cookie_gen(id,status_queue):
         # 获取 src 属性值
         src = await img_locator.get_attribute("src")
         original_url = page.url
-        print("✅ 图片地址:", src)
+        print("[OK] 图片地址:", src)
         status_queue.put(src)
         # 监听页面的 'framenavigated' 事件，只关注主框架的变化
         page.on('framenavigated',
@@ -298,7 +371,7 @@ async def xiaohongshu_cookie_gen(id,status_queue):
                            VALUES (?, ?, ?, ?)
                            ''', (1, f"{uuid_v1}.json", id, 1))
             conn.commit()
-            print("✅ 用户状态已记录")
+            print("[OK] 用户状态已记录")
         status_queue.put("200")
 
 # a = asyncio.run(xiaohongshu_cookie_gen(4,None))

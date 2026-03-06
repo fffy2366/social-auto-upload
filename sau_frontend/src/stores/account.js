@@ -10,7 +10,8 @@ export const useAccountStore = defineStore('account', () => {
     1: '小红书',
     2: '视频号',
     3: '抖音',
-    4: '快手'
+    4: '快手',
+    5: 'TikTok'
   }
   
   // 设置账号列表
@@ -24,7 +25,9 @@ export const useAccountStore = defineStore('account', () => {
         name: item[3],
         status: item[4] === 1 ? '正常' : '异常',
         platform: platformTypes[item[1]] || '未知',
-        avatar: '/vite.svg' // 默认使用vite.svg作为头像
+        avatar: '/vite.svg', // 默认使用vite.svg作为头像
+        proxy_enabled: item[5] === 1, // 代理开关
+        proxy_address: item[6] || 'http://127.0.0.1:7890' // 代理地址
       }
     })
   }

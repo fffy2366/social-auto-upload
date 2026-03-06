@@ -7,7 +7,7 @@ from xhs import XhsClient
 
 from conf import BASE_DIR, LOCAL_CHROME_HEADLESS
 from utils.base_social_media import set_init_script
-from utils.log import tencent_logger, kuaishou_logger, douyin_logger
+from utils.log import tencent_logger, kuaishou_logger, douyin_logger, tiktok_logger
 from pathlib import Path
 from uploader.xhs_uploader.main import sign_local
 
@@ -102,7 +102,58 @@ async def cookie_auth_xhs(account_file):
             return True
 
 
-async def check_cookie(type, file_path):
+async def cookie_auth_tiktok(account_file, proxy_enabled=False, proxy_address='http://127.0.0.1:7890'):
+    async with async_playwright() as playwright:
+        options = {
+            'headless': LOCAL_CHROME_HEADLESS
+        }
+        context_options = {'storage_state': account_file}
+        
+        # 如果启用代理，添加代理配置
+        if proxy_enabled:
+            options['proxy'] = {'server': proxy_address}
+            context_options['proxy'] = {'server': proxy_address}
+            tiktok_logger.info(f"[+] Cookie check using proxy: {proxy_address}")
+        
+        browser = await playwright.firefox.launch(**options)
+        context = await browser.new_context(**context_options)
+        context = await set_init_script(context)
+        # 创建一个新的页面
+        page = await context.new_page()
+        # 访问指定的 URL
+        try:
+            await page.goto("https://www.tiktok.com/tiktokstudio/upload?lang=en", timeout=60000)
+            await page.wait_for_load_state('domcontentloaded', timeout=30000)
+            
+            # 等待一下让页面完全加载
+            await asyncio.sleep(2)
+            
+            # 检查是否出现登录元素（多种可能）
+            page_title = await page.title()
+            current_url = page.url
+            
+            # 如果还在登录页或URL包含login，说明cookie失效
+            if 'login' in current_url.lower() or 'Log in' in page_title:
+                tiktok_logger.error("[+] cookie expired (redirected to login)")
+                return False
+            
+            # 检查页面是否有登录按钮
+            login_button = await page.locator('button:has-text("Log in"), a:has-text("Log in"), [data-e2e="login-button"]').count()
+            if login_button > 0:
+                tiktok_logger.error("[+] cookie expired (login button found)")
+                return False
+            
+            tiktok_logger.success("[+] cookie valid")
+            return True
+        except Exception as e:
+            tiktok_logger.error(f"[+] cookie check failed: {e}")
+            return False
+        finally:
+            await context.close()
+            await browser.close()
+
+
+async def check_cookie(type, file_path, proxy_enabled=False, proxy_address='http://127.0.0.1:7890'):
     match type:
         # 小红书
         case 1:
@@ -116,6 +167,9 @@ async def check_cookie(type, file_path):
         # 快手
         case 4:
             return await cookie_auth_ks(Path(BASE_DIR / "cookiesFile" / file_path))
+        # TikTok
+        case 5:
+            return await cookie_auth_tiktok(Path(BASE_DIR / "cookiesFile" / file_path), proxy_enabled, proxy_address)
         case _:
             return False
 

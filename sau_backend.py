@@ -10,8 +10,8 @@ from flask_cors import CORS
 from myUtils.auth import check_cookie
 from flask import Flask, request, jsonify, Response, render_template, send_from_directory
 from conf import BASE_DIR
-from myUtils.login import get_tencent_cookie, douyin_cookie_gen, get_ks_cookie, xiaohongshu_cookie_gen
-from myUtils.postVideo import post_video_tencent, post_video_DouYin, post_video_ks, post_video_xhs
+from myUtils.login import get_tencent_cookie, douyin_cookie_gen, get_ks_cookie, xiaohongshu_cookie_gen, tiktok_cookie_gen
+from myUtils.postVideo import post_video_tencent, post_video_DouYin, post_video_ks, post_video_xhs, post_video_tiktok
 
 active_queues = {}
 app = Flask(__name__)
@@ -131,7 +131,7 @@ def upload_save():
             VALUES (?, ?, ?)
                                 ''', (filename, round(float(os.path.getsize(filepath)) / (1024 * 1024),2), final_filename))
             conn.commit()
-            print("✅ 上传文件已记录")
+            print("[OK] 上传文件已记录")
 
         return jsonify({
             "code": 200,
@@ -202,7 +202,7 @@ def getAccounts():
             rows = cursor.fetchall()
             rows_list = [list(row) for row in rows]
 
-            print("\n📋 当前数据表内容（快速获取）：")
+            print("\n[LIST] 当前数据表内容（快速获取）：")
             for row in rows:
                 print(row)
 
@@ -229,11 +229,18 @@ async def getValidAccounts():
         SELECT * FROM user_info''')
         rows = cursor.fetchall()
         rows_list = [list(row) for row in rows]
-        print("\n📋 当前数据表内容：")
+        print("\n[LIST] 当前数据表内容：")
         for row in rows:
             print(row)
         for row in rows_list:
-            flag = await check_cookie(row[1],row[2])
+            # 获取代理设置（仅TikTok type=5）
+            proxy_enabled = False
+            proxy_address = 'http://127.0.0.1:7890'
+            if row[1] == 5 and len(row) > 6:  # TikTok 且有代理字段
+                proxy_enabled = bool(row[5]) if row[5] is not None else False
+                proxy_address = row[6] if row[6] else 'http://127.0.0.1:7890'
+            
+            flag = await check_cookie(row[1],row[2],proxy_enabled,proxy_address)
             if not flag:
                 row[4] = 0
                 cursor.execute('''
@@ -242,7 +249,7 @@ async def getValidAccounts():
                 WHERE id = ?
                 ''', (0,row[0]))
                 conn.commit()
-                print("✅ 用户状态已更新")
+                print("[OK] 用户状态已更新")
         for row in rows:
             print(row)
         return jsonify(
@@ -287,12 +294,12 @@ def delete_file():
             if file_path.exists():
                 try:
                     file_path.unlink()  # 删除文件
-                    print(f"✅ 实际文件已删除: {file_path}")
+                    print(f"[OK] 实际文件已删除: {file_path}")
                 except Exception as e:
-                    print(f"⚠️ 删除实际文件失败: {e}")
+                    print(f"[WARN] 删除实际文件失败: {e}")
                     # 即使删除文件失败，也要继续删除数据库记录，避免数据不一致
             else:
-                print(f"⚠️ 实际文件不存在: {file_path}")
+                print(f"[WARN] 实际文件不存在: {file_path}")
 
             # 删除数据库记录
             cursor.execute("DELETE FROM file_records WHERE id = ?", (file_id,))
@@ -358,10 +365,13 @@ def delete_account():
 # SSE 登录接口
 @app.route('/login')
 def login():
-    # 1 小红书 2 视频号 3 抖音 4 快手
+    # 1 小红书 2 视频号 3 抖音 4 快手 5 TikTok
     type = request.args.get('type')
     # 账号名
     id = request.args.get('id')
+    # 代理设置（仅TikTok使用）
+    proxy_enabled = request.args.get('proxy_enabled', 'false').lower() == 'true'
+    proxy_address = request.args.get('proxy_address', 'http://127.0.0.1:7890')
 
     # 模拟一个用于异步通信的队列
     status_queue = Queue()
@@ -371,7 +381,7 @@ def login():
         print(f"清理队列: {id}")
         del active_queues[id]
     # 启动异步任务线程
-    thread = threading.Thread(target=run_async_function, args=(type,id,status_queue), daemon=True)
+    thread = threading.Thread(target=run_async_function, args=(type,id,status_queue,proxy_enabled,proxy_address), daemon=True)
     thread.start()
     response = Response(sse_stream(status_queue,), mimetype='text/event-stream')
     response.headers['Cache-Control'] = 'no-cache'
@@ -418,6 +428,9 @@ def postVideo():
                       start_days, thumbnail_path, productLink, productTitle)
         case 4:
             post_video_ks(title, file_list, tags, account_list, category, enableTimer, videos_per_day, daily_times,
+                      start_days)
+        case 5:
+            post_video_tiktok(title, file_list, tags, account_list, enableTimer, videos_per_day, daily_times,
                       start_days)
     # 返回响应给客户端
     return jsonify(
@@ -502,6 +515,9 @@ def postVideoBatch():
                           start_days, productLink, productTitle)
             case 4:
                 post_video_ks(title, file_list, tags, account_list, category, enableTimer, videos_per_day, daily_times,
+                          start_days)
+            case 5:
+                post_video_tiktok(title, file_list, tags, account_list, enableTimer, videos_per_day, daily_times,
                           start_days)
     # 返回响应给客户端
     return jsonify(
@@ -633,7 +649,7 @@ def download_cookie():
 
 
 # 包装函数：在线程中运行异步函数
-def run_async_function(type,id,status_queue):
+def run_async_function(type,id,status_queue,proxy_enabled=False,proxy_address='http://127.0.0.1:7890'):
     match type:
         case '1':
             loop = asyncio.new_event_loop()
@@ -654,6 +670,11 @@ def run_async_function(type,id,status_queue):
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             loop.run_until_complete(get_ks_cookie(id,status_queue))
+            loop.close()
+        case '5':
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            loop.run_until_complete(tiktok_cookie_gen(id,status_queue,proxy_enabled,proxy_address))
             loop.close()
 
 # SSE 流生成器函数
